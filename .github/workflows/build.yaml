@@ -2,6 +2,17 @@ name: Build CycloneDDS
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'CycloneDDS git tag to build'
+        required: true
+        default: '0.10.5'
+        type: string
+      python_tag:
+        description: 'cyclonedds-python git tag to build (defaults to the same as tag)'
+        required: false
+        default: ''
+        type: string
 
 env:
   GITHUB_TOKEN: ${{ secrets.TOKEN }}
@@ -20,8 +31,7 @@ jobs:
     steps:
     - name: Clone external project
       run: |
-        git clone --depth 1 https://github.com/eclipse-cyclonedds/cyclonedds.git
-        cd cyclonedds
+        git clone --depth 1 --branch "${{ inputs.tag }}" https://github.com/eclipse-cyclonedds/cyclonedds.git
 
     - name: Set-up dependancies
       run: |
@@ -52,7 +62,7 @@ jobs:
         cd ubuntu
         git config user.name "GitHub Actions"
         git config user.email "actions@github.com"
-        git commit -m 'Automatic deployment' || echo 'Nothing to commit'
+        git commit -m "Automatic deployment of cyclonedds ${{ inputs.tag }}" || echo 'Nothing to commit'
         git push
         
 
@@ -68,7 +78,6 @@ jobs:
       max-parallel: 1
       matrix:
         platform: [ubuntu-24.04, ubuntu-22.04-arm]
-        python-version: ["3.10"]
         
     runs-on: ${{ matrix.platform }}
     
@@ -83,26 +92,21 @@ jobs:
         
     - name: Clone
       run: |
-        git clone --depth 1 https://github.com/eclipse-cyclonedds/cyclonedds-python.git
-        cd cyclonedds-python
-        
-    - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v5
-      with:
-        python-version: ${{ matrix.python-version }}
+        git clone --depth 1 --branch "${{ inputs.python_tag || inputs.tag }}" https://github.com/eclipse-cyclonedds/cyclonedds-python.git
         
     - name: Set up dependencies
       run: |
         sudo apt update
-        sudo apt install -y gh
+        sudo apt install -y gh python3-venv
         sudo apt install -y ./artifacts/*.deb
-        python -m pip install --upgrade pip
-        pip install build
+        python3 -m venv .venv
+        .venv/bin/python -m pip install --upgrade pip
+        .venv/bin/python -m pip install build
         
     - name: Build
       run: |
         cd cyclonedds-python
-        python -m build \
+        ../.venv/bin/python -m build \
           -C--global-option=egg_info \
           -C--global-option=--tag-build="`date '+%Y%m%d'`-${{github.run_number}}" \
           --sdist --wheel
@@ -110,7 +114,7 @@ jobs:
     - name: Upload
       uses: actions/upload-artifact@v4
       with:
-        name: eclipse-cyclone-dds-python-${{ matrix.platform }}-${{ matrix.python_version }}
+        name: eclipse-cyclone-dds-python-${{ matrix.platform }}
         path: cyclonedds-python/dist/*
         
     - name: Deployment
